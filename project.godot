@@ -2,10 +2,10 @@
 config_version=5
 
 [application]
-config/name="Delivery Life 3D"
+config/name="Island Survivors 3D"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-config/description="A small 3D mobile delivery game prototype."
+config/description="A 3D mobile island survival adventure: collect crystals, fight creatures and activate the rescue radio."
 
 [display]
 window/size/viewport_width=1280
