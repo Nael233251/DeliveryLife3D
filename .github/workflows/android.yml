@@ -14,19 +14,36 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Install required Android SDK build tools
+
+      - name: Install Android SDK packages
         run: |
           SDKMANAGER="$(find / -type f -name sdkmanager 2>/dev/null | head -n 1)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "Android sdkmanager was not found in the build image."
+            echo "Android sdkmanager was not found."
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "build-tools;36.1.0" "platform-tools"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.1.0" "platform-tools"
+          echo "ANDROID_HOME=/usr/lib/android-sdk" >> "$GITHUB_ENV"
+          JAVA_BIN="$(readlink -f "$(command -v java)")"
+          echo "JAVA_HOME=$(dirname "$(dirname "$JAVA_BIN")")" >> "$GITHUB_ENV"
+
+      - name: Install Godot export templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.8.stable"
+          wget -q https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -O /tmp/godot_templates.tpz
+          unzip -q /tmp/godot_templates.tpz -d /tmp/godot_templates
+          cp /tmp/godot_templates/templates/* "$HOME/.local/share/godot/export_templates/4.8.stable/"
+
+      - name: Create Android debug keystore
+        run: |
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p build
+
       - name: Export APK
         run: |
-          mkdir -p build
           godot --headless --verbose --export-debug "Android" build/DeliveryLife3D.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
