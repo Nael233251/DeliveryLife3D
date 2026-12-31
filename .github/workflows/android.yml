@@ -1,0 +1,34 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    name: Export Android APK
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare Godot export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/
+          mkdir -p ~/.config/
+          if [ -d /root/.config/godot ]; then mv /root/.config/godot ~/.config/godot; fi
+          if [ -d /root/.local/share/godot/export_templates/4.8.stable ]; then
+            mv /root/.local/share/godot/export_templates/4.8.stable ~/.local/share/godot/export_templates/4.8.stable
+          fi
+      - name: Export APK
+        run: |
+          mkdir -p build
+          godot --headless --verbose --export-debug "Android" build/DeliveryLife3D.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeliveryLife3D-Android
+          path: build/DeliveryLife3D.apk
+          if-no-files-found: error
