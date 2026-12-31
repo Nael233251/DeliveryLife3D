@@ -1,236 +1,262 @@
 extends Node3D
 
-var rider: CharacterBody3D
+var player: CharacterBody3D
 var camera_3d: Camera3D
-var speed := 10.0
-var money := 0
-var delivered := 0
-var has_package := true
-var forward_pressed := false
-var back_pressed := false
-var left_pressed := false
-var right_pressed := false
-var hud_label: Label
-var mission_label: Label
-var delivery_marker: MeshInstance3D
-var delivery_position := Vector3(0, 0, -48)
-var buildings: Array[Node3D] = []
+var hud: Label
+var mission: Label
+var health := 100
+var crystals := 0
+var rescued := false
+var move_forward := false
+var move_back := false
+var move_left := false
+var move_right := false
+var enemies: Array[Node3D] = []
+var pickups: Array[Node3D] = []
+var attack_cooldown := 0.0
+var game_won := false
 
 func _ready() -> void:
 	_setup_world()
-	_setup_rider()
+	_setup_player()
 	_setup_ui()
 	_update_hud()
 
+func _mat(color: Color, glow: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.88
+	if glow:
+		m.emission_enabled = true
+		m.emission = color * 0.65
+	return m
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	n.mesh = mesh
+	n.material_override = _mat(color)
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+func _sphere(parent: Node3D, pos: Vector3, radius: float, color: Color) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	n.mesh = mesh
+	n.material_override = _mat(color, true)
+	n.position = pos
+	parent.add_child(n)
+	return n
+
 func _setup_world() -> void:
-	var world_env := WorldEnvironment.new()
+	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.72, 0.78, 0.86)
-	env.ambient_light_energy = 0.8
-	world_env.environment = env
-	add_child(world_env)
+	env.ambient_light_color = Color(0.52, 0.67, 0.78)
+	env.ambient_light_energy = 0.9
+	env_node.environment = env
+	add_child(env_node)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -28, 0)
-	sun.light_energy = 1.25
+	sun.rotation_degrees = Vector3(-48, -32, 0)
+	sun.light_energy = 1.35
 	add_child(sun)
 
-	_make_box("Ground", Vector3(0, -0.6, -35), Vector3(100, 1, 130), Color(0.22, 0.42, 0.24))
-	_make_box("Main road", Vector3(0, -0.05, -35), Vector3(12, 0.12, 130), Color(0.13, 0.14, 0.16))
-	for z in range(-90, 25, 8):
-		_make_box("Road marking", Vector3(0, 0.025, z), Vector3(0.22, 0.025, 3.5), Color(0.95, 0.88, 0.55))
-	_make_box("Sidewalk left", Vector3(-7.2, -0.12, -35), Vector3(2.2, 0.35, 130), Color(0.62, 0.62, 0.58))
-	_make_box("Sidewalk right", Vector3(7.2, -0.12, -35), Vector3(2.2, 0.35, 130), Color(0.62, 0.62, 0.58))
+	# Island, beach and shallow ocean.
+	_box(self, Vector3(0, -1.0, 0), Vector3(100, 1.5, 100), Color(0.12, 0.36, 0.48))
+	_box(self, Vector3(0, -0.15, 0), Vector3(66, 1.0, 66), Color(0.77, 0.67, 0.43))
+	_box(self, Vector3(0, 0.15, 0), Vector3(53, 0.8, 53), Color(0.20, 0.43, 0.22))
+	# Raised jungle hills.
+	for p in [Vector3(-14, 1.4, -13), Vector3(13, 1.0, 12), Vector3(15, 0.8, -15)]:
+		var hill := MeshInstance3D.new()
+		var hm := SphereMesh.new()
+		hm.radius = 8.0
+		hm.height = 6.0
+		hill.mesh = hm
+		hill.material_override = _mat(Color(0.16, 0.36, 0.18))
+		hill.position = p
+		hill.scale = Vector3(1.4, 0.55, 1.2)
+		add_child(hill)
 
-	for i in range(13):
-		var z := -88.0 + float(i) * 9.0
-		_make_building(Vector3(-13.0, 0, z), i)
-		_make_building(Vector3(13.0, 0, z), i + 5)
-		_make_tree(Vector3(-8.7, 0, z + 3.5))
-		_make_tree(Vector3(8.7, 0, z + 3.5))
+	# Palm trees and rocks.
+	for i in range(34):
+		var angle := float(i) * 2.399
+		var radius := 13.0 + float((i * 7) % 11)
+		var x := cos(angle) * radius
+		var z := sin(angle) * radius
+		if Vector2(x, z).length() < 9.0:
+			continue
+		_make_tree(Vector3(x, 0.2, z), i)
+	for i in range(15):
+		var x := float((i * 13) % 29) - 14.0
+		var z := float((i * 9) % 27) - 13.0
+		if Vector2(x, z).length() > 7.0:
+			_make_rock(Vector3(x, 0.25, z))
 
-	_make_box("Restaurant", Vector3(-18, 2.2, -17), Vector3(8, 4.4, 8), Color(0.78, 0.34, 0.16))
-	_make_box("Restaurant sign", Vector3(-18, 4.8, -12.85), Vector3(5, 0.7, 0.18), Color(1.0, 0.82, 0.2))
-	_make_box("Delivery shop", Vector3(18, 2.2, -48), Vector3(8, 4.4, 8), Color(0.16, 0.43, 0.72))
-	_make_box("Shop sign", Vector3(18, 4.8, -43.85), Vector3(5, 0.7, 0.18), Color(0.95, 0.9, 0.35))
-	_create_delivery_marker()
+	# Wrecked plane and rescue radio hut.
+	_box(self, Vector3(-8, 0.8, 5), Vector3(7, 0.65, 2.2), Color(0.72, 0.74, 0.68))
+	_box(self, Vector3(-8, 1.35, 5), Vector3(2.0, 0.8, 1.8), Color(0.28, 0.34, 0.38))
+	_box(self, Vector3(10, 1.3, -9), Vector3(5.0, 2.6, 4.0), Color(0.42, 0.25, 0.13))
+	_box(self, Vector3(10, 2.8, -9), Vector3(5.6, 0.35, 4.6), Color(0.25, 0.13, 0.09))
+	_box(self, Vector3(10, 1.2, -6.9), Vector3(1.0, 1.6, 0.12), Color(0.18, 0.35, 0.48))
 
-func _make_box(label: String, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
-	var box := MeshInstance3D.new()
-	box.name = label
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	box.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.9
-	box.material_override = mat
-	box.position = pos
-	add_child(box)
-	return box
+	# Glowing crystals to collect.
+	for p in [Vector3(8, 0.8, 8), Vector3(-13, 0.8, -7), Vector3(3, 0.8, -18), Vector3(-18, 0.8, 9), Vector3(17, 0.8, 3)]:
+		var c := _sphere(self, p, 0.65, Color(0.1, 0.85, 1.0))
+		pickups.append(c)
+	# Strange island creatures.
+	for p in [Vector3(12, 0.8, 3), Vector3(-12, 0.8, -12), Vector3(4, 0.8, 17)]:
+		_make_enemy(p)
 
-func _make_building(pos: Vector3, seed_value: int) -> void:
-	var h := 5.0 + float((seed_value * 7) % 8)
-	var w := 5.0 + float(seed_value % 3)
-	var colors := [Color(0.72,0.62,0.49), Color(0.58,0.66,0.72), Color(0.78,0.72,0.58), Color(0.62,0.59,0.56)]
-	var b := _make_box("City building", pos + Vector3(0, h * 0.5, 0), Vector3(w, h, 7), colors[seed_value % colors.size()])
-	buildings.append(b)
-	for floor_i in range(int(h / 2.2)):
-		for side in [-1, 1]:
-			_make_box("Window", pos + Vector3(side * (w * 0.5 + 0.015), 1.5 + floor_i * 2.2, -0.2), Vector3(0.05, 0.85, 1.15), Color(0.18, 0.55, 0.72))
+func _make_tree(pos: Vector3, seed_value: int) -> void:
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.22
+	cyl.bottom_radius = 0.38
+	cyl.height = 3.8
+	trunk.mesh = cyl
+	trunk.material_override = _mat(Color(0.35, 0.20, 0.10))
+	trunk.position = pos + Vector3(0, 1.9, 0)
+	add_child(trunk)
+	var leaves := _sphere(self, pos + Vector3(0, 4.1, 0), 1.8, Color(0.08, 0.32, 0.14))
+	leaves.scale = Vector3(1.0, 1.35, 1.0)
+	for j in range(3):
+		var leaf := _sphere(self, pos + Vector3(cos(j * 2.1) * 1.2, 3.5, sin(j * 2.1) * 1.2), 1.1, Color(0.10, 0.39, 0.16))
 
-func _make_tree(pos: Vector3) -> void:
-	var trunk := _make_box("Tree trunk", pos + Vector3(0, 1.0, 0), Vector3(0.45, 2, 0.45), Color(0.32, 0.19, 0.1))
-	var crown := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.5
-	sphere.height = 3.0
-	crown.mesh = sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.12, 0.38, 0.16)
-	crown.material_override = mat
-	crown.position = pos + Vector3(0, 3.0, 0)
-	add_child(crown)
+func _make_rock(pos: Vector3) -> void:
+	var rock := _sphere(self, pos, 1.0, Color(0.38, 0.40, 0.37))
+	rock.scale = Vector3(1.4, 0.75, 1.0)
 
-func _setup_rider() -> void:
-	rider = CharacterBody3D.new()
-	rider.position = Vector3(0, 0.65, 4)
-	add_child(rider)
-	var body := MeshInstance3D.new()
-	var bike := BoxMesh.new()
-	bike.size = Vector3(0.85, 0.65, 1.65)
-	body.mesh = bike
-	var bike_mat := StandardMaterial3D.new()
-	bike_mat.albedo_color = Color(0.88, 0.12, 0.08)
-	body.material_override = bike_mat
-	rider.add_child(body)
-	var seat := MeshInstance3D.new()
-	var seat_mesh := BoxMesh.new()
-	seat_mesh.size = Vector3(0.62, 0.18, 0.7)
-	seat.mesh = seat_mesh
-	seat.position = Vector3(0, 0.42, 0.05)
-	var seat_mat := StandardMaterial3D.new()
-	seat_mat.albedo_color = Color(0.08, 0.08, 0.09)
-	seat.material_override = seat_mat
-	rider.add_child(seat)
-	for x in [-0.48, 0.48]:
-		var wheel := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.32
-		cyl.bottom_radius = 0.32
-		cyl.height = 0.16
-		wheel.mesh = cyl
-		wheel.rotation_degrees.z = 90
-		wheel.position = Vector3(x, -0.25, 0)
-		var wm := StandardMaterial3D.new()
-		wm.albedo_color = Color(0.035,0.035,0.04)
-		wheel.material_override = wm
-		rider.add_child(wheel)
+func _make_enemy(pos: Vector3) -> void:
+	var e := Node3D.new()
+	e.position = pos
+	add_child(e)
+	var body := _sphere(e, Vector3(0, 0.9, 0), 0.85, Color(0.35, 0.10, 0.42))
+	body.scale = Vector3(1.0, 1.2, 0.8)
+	_sphere(e, Vector3(0, 1.75, 0), 0.55, Color(0.48, 0.15, 0.52))
+	_sphere(e, Vector3(-0.22, 1.85, -0.42), 0.12, Color(1.0, 0.15, 0.1))
+	_sphere(e, Vector3(0.22, 1.85, -0.42), 0.12, Color(1.0, 0.15, 0.1))
+	enemies.append(e)
 
+func _setup_player() -> void:
+	player = CharacterBody3D.new()
+	player.position = Vector3(0, 0.9, 12)
+	add_child(player)
+	var body := _sphere(player, Vector3(0, 0.9, 0), 0.55, Color(0.15, 0.35, 0.78))
+	body.scale = Vector3(0.8, 1.4, 0.65)
+	_sphere(player, Vector3(0, 1.85, 0), 0.42, Color(0.78, 0.58, 0.40))
+	_box(player, Vector3(0, 1.15, -0.48), Vector3(0.65, 0.7, 0.2), Color(0.12, 0.15, 0.18))
+	var camera_mount := Node3D.new()
+	camera_mount.position = Vector3(0, 3.0, 7.0)
+	player.add_child(camera_mount)
 	camera_3d = Camera3D.new()
-	camera_3d.position = Vector3(0, 5.2, 9.5)
-	camera_3d.rotation_degrees = Vector3(-20, 0, 0)
-	rider.add_child(camera_3d)
+	camera_3d.position = Vector3(0, 0, 0)
+	camera_3d.rotation_degrees = Vector3(-13, 0, 0)
+	camera_mount.add_child(camera_3d)
 	camera_3d.current = true
-
-func _create_delivery_marker() -> void:
-	delivery_marker = MeshInstance3D.new()
-	var marker_mesh := CylinderMesh.new()
-	marker_mesh.top_radius = 1.8
-	marker_mesh.bottom_radius = 1.8
-	marker_mesh.height = 0.12
-	delivery_marker.mesh = marker_mesh
-	var marker_mat := StandardMaterial3D.new()
-	marker_mat.albedo_color = Color(0.15, 0.95, 0.35, 0.8)
-	marker_mat.emission_enabled = true
-	marker_mat.emission = Color(0.05, 0.5, 0.1)
-	delivery_marker.material_override = marker_mat
-	delivery_marker.position = delivery_position + Vector3(0, 0.12, 0)
-	add_child(delivery_marker)
 
 func _setup_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var panel := ColorRect.new()
-	panel.color = Color(0.025, 0.04, 0.055, 0.78)
-	panel.position = Vector2(16, 14)
-	panel.size = Vector2(350, 100)
+	panel.color = Color(0.015, 0.035, 0.045, 0.82)
+	panel.position = Vector2(14, 12)
+	panel.size = Vector2(480, 112)
 	layer.add_child(panel)
+	hud = Label.new()
+	hud.position = Vector2(28, 20)
+	hud.add_theme_font_size_override("font_size", 25)
+	layer.add_child(hud)
+	mission = Label.new()
+	mission.position = Vector2(28, 66)
+	mission.add_theme_font_size_override("font_size", 18)
+	mission.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0))
+	layer.add_child(mission)
+	_add_button(layer, "▲", Vector2(1080, 520), "forward")
+	_add_button(layer, "▼", Vector2(1080, 620), "back")
+	_add_button(layer, "◀", Vector2(980, 620), "left")
+	_add_button(layer, "▶", Vector2(1180, 620), "right")
+	var attack := Button.new()
+	attack.text = "ضرب"
+	attack.position = Vector2(850, 610)
+	attack.size = Vector2(110, 78)
+	attack.add_theme_font_size_override("font_size", 24)
+	attack.pressed.connect(_attack)
+	layer.add_child(attack)
 
-	hud_label = Label.new()
-	hud_label.position = Vector2(32, 22)
-	hud_label.add_theme_font_size_override("font_size", 25)
-	layer.add_child(hud_label)
-
-	mission_label = Label.new()
-	mission_label.position = Vector2(32, 62)
-	mission_label.add_theme_font_size_override("font_size", 18)
-	mission_label.add_theme_color_override("font_color", Color(1, 0.88, 0.35))
-	layer.add_child(mission_label)
-
-	_add_control_button(layer, "▲", Vector2(1050, 535), "forward")
-	_add_control_button(layer, "▼", Vector2(1050, 625), "back")
-	_add_control_button(layer, "◀", Vector2(955, 625), "left")
-	_add_control_button(layer, "▶", Vector2(1145, 625), "right")
-	var deliver_btn := Button.new()
-	deliver_btn.text = "تسليم الطلب"
-	deliver_btn.position = Vector2(20, 610)
-	deliver_btn.size = Vector2(190, 66)
-	deliver_btn.add_theme_font_size_override("font_size", 22)
-	deliver_btn.pressed.connect(_try_deliver)
-	layer.add_child(deliver_btn)
-
-func _add_control_button(layer: CanvasLayer, caption: String, pos: Vector2, control: String) -> void:
+func _add_button(layer: CanvasLayer, caption: String, pos: Vector2, control: String) -> void:
 	var btn := Button.new()
 	btn.text = caption
 	btn.position = pos
-	btn.size = Vector2(78, 72)
+	btn.size = Vector2(82, 72)
 	btn.add_theme_font_size_override("font_size", 28)
-	btn.button_down.connect(_set_control.bind(control, true))
-	btn.button_up.connect(_set_control.bind(control, false))
+	btn.button_down.connect(_set_move.bind(control, true))
+	btn.button_up.connect(_set_move.bind(control, false))
 	layer.add_child(btn)
 
-func _set_control(control: String, value: bool) -> void:
+func _set_move(control: String, value: bool) -> void:
 	match control:
-		"forward": forward_pressed = value
-		"back": back_pressed = value
-		"left": left_pressed = value
-		"right": right_pressed = value
+		"forward": move_forward = value
+		"back": move_back = value
+		"left": move_left = value
+		"right": move_right = value
 
 func _physics_process(delta: float) -> void:
-	var direction := 0.0
-	if forward_pressed: direction -= 1.0
-	if back_pressed: direction += 1.0
-	var steering := 0.0
-	if left_pressed: steering += 1.0
-	if right_pressed: steering -= 1.0
-	rider.velocity = Vector3(steering * speed * 0.7, 0, direction * speed)
-	rider.move_and_slide()
-	rider.position.x = clampf(rider.position.x, -5.0, 5.0)
-	rider.position.z = clampf(rider.position.z, -96.0, 18.0)
-	var target := rider.global_position + Vector3(0, 5.2, 9.5)
-	camera_3d.global_position = camera_3d.global_position.lerp(target, minf(delta * 5.0, 1.0))
-	camera_3d.look_at(rider.global_position + Vector3(0, 0.8, -5), Vector3.UP)
-	if rider.global_position.distance_to(delivery_position) < 5.0:
-		mission_label.text = "وصلت! اضغط تسليم الطلب"
+	if game_won:
+		return
+	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	var input_dir := Vector2.ZERO
+	if move_left: input_dir.x -= 1.0
+	if move_right: input_dir.x += 1.0
+	if move_forward: input_dir.y -= 1.0
+	if move_back: input_dir.y += 1.0
+	var direction := Vector3(input_dir.x, 0, input_dir.y).normalized()
+	player.velocity.x = direction.x * 7.0
+	player.velocity.z = direction.z * 7.0
+	player.move_and_slide()
+	player.position.x = clampf(player.position.x, -27.0, 27.0)
+	player.position.z = clampf(player.position.z, -27.0, 27.0)
+	for enemy in enemies:
+		if is_instance_valid(enemy):
+			var to_player := player.global_position - enemy.global_position
+			if to_player.length() < 13.0 and to_player.length() > 1.5:
+				enemy.position += to_player.normalized() * delta * 2.1
+			elif to_player.length() <= 1.5:
+				health = maxi(0, health - 1)
+				_update_hud()
+				if health == 0:
+					mission.text = "انتهت اللعبة! أعد تشغيلها للمحاولة"
+	for crystal in pickups:
+		if is_instance_valid(crystal) and crystal.visible and player.global_position.distance_to(crystal.global_position) < 2.0:
+			crystal.visible = false
+			crystals += 1
+			_update_hud()
+	if crystals >= 5 and not rescued:
+		mission.text = "جمعت البلورات! اقترب من كوخ الراديو عند الجهة الشرقية"
+	if crystals >= 5 and player.global_position.distance_to(Vector3(10, 0, -9)) < 5.0:
+		rescued = true
+		game_won = true
+		mission.text = "نجحت! أرسلت إشارة الإنقاذ وهربت من الجزيرة!"
 
-func _try_deliver() -> void:
-	if rider.global_position.distance_to(delivery_position) < 5.0 and has_package:
-		has_package = false
-		money += 25
-		delivered += 1
-		mission_label.text = "تم التسليم! +25 دينار"
-		delivery_marker.visible = false
-		_update_hud()
-	elif has_package:
-		mission_label.text = "اتبع العلامة الخضراء لتوصيل الطلب"
+func _attack() -> void:
+	if attack_cooldown > 0.0 or game_won:
+		return
+	attack_cooldown = 0.65
+	for enemy in enemies:
+		if is_instance_valid(enemy) and player.global_position.distance_to(enemy.global_position) < 4.0:
+			enemies.erase(enemy)
+			enemy.queue_free()
+			mission.text = "هزمت مخلوقاً! تابع الاستكشاف"
+			return
+	mission.text = "اقترب من المخلوق قبل الضرب"
 
 func _update_hud() -> void:
-	hud_label.text = "الفلوس: %d د.ل    الطلبات: %d" % [money, delivered]
-	if has_package:
-		mission_label.text = "المهمة: وصل الطلب إلى العلامة الخضراء"
-	else:
-		mission_label.text = "ممتاز! أنهيت أول توصيل"
+	hud.text = "الصحة: %d   البلورات: %d/5" % [health, crystals]
+	if crystals < 5:
+		mission.text = "المهمة: اجمع 5 بلورات زرقاء من الجزيرة"
