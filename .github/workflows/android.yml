@@ -14,14 +14,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Prepare Godot export templates
+      - name: Install required Android SDK build tools
         run: |
-          mkdir -p ~/.local/share/godot/export_templates/
-          mkdir -p ~/.config/
-          if [ -d /root/.config/godot ]; then mv /root/.config/godot ~/.config/godot; fi
-          if [ -d /root/.local/share/godot/export_templates/4.8.stable ]; then
-            mv /root/.local/share/godot/export_templates/4.8.stable ~/.local/share/godot/export_templates/4.8.stable
+          SDKMANAGER="$(find / -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager was not found in the build image."
+            exit 1
           fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "build-tools;36.1.0" "platform-tools"
       - name: Export APK
         run: |
           mkdir -p build
